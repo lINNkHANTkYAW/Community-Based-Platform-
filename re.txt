@@ -1,0 +1,398 @@
+ cd ".\commu-hub-unite-main" 
+ 
+ npm run dev
+
+ npm install express pg cors dotenv
+
+
+
+
+
+ cd "c:\Users\lenovo\Downloads\commu-hub-unite-main mod\server"
+
+npm run dev
+
+
+
+cd "c:\Users\lenovo\Downloads\commu-hub-unite-main mod\commu-hub-unite-main\backend_auth_system\backend_auth_system"
+npm run dev
+
+
+
+
+
+CREATE TABLE clubs (
+    club_id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    description TEXT NOT NULL,
+    detailed_description TEXT,
+    category VARCHAR(50) NOT NULL,
+    banner_image TEXT,
+    logo_image TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    last_activity TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    created_by INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
+    member_count INTEGER DEFAULT 0,
+    is_featured BOOLEAN DEFAULT FALSE,
+    is_public BOOLEAN DEFAULT TRUE,
+    membership_approval_required BOOLEAN DEFAULT FALSE
+);
+
+-- Create indexes for clubs
+CREATE INDEX idx_clubs_name ON clubs(name);
+CREATE INDEX idx_clubs_category ON clubs(category);
+CREATE INDEX idx_clubs_featured ON clubs(is_featured);
+CREATE INDEX idx_clubs_created ON clubs(created_at);
+CREATE INDEX idx_clubs_activity ON clubs(last_activity);
+
+
+
+
+///////////
+
+
+
+CREATE TABLE users (
+    user_id SERIAL PRIMARY KEY,
+    username VARCHAR(50) UNIQUE NOT NULL,
+    email VARCHAR(100) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    first_name VARCHAR(50),
+    last_name VARCHAR(50),
+    profile_picture TEXT,
+    bio TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Create index for faster lookups
+CREATE INDEX idx_users_username ON users(username);
+CREATE INDEX idx_users_email ON users(email);
+
+
+
+////////////////
+
+CREATE TABLE events (
+    id SERIAL PRIMARY KEY,
+    club_id INTEGER REFERENCES clubs(club_id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    date TIMESTAMP NOT NULL,
+    location VARCHAR(255),
+    attendees INT DEFAULT 0,
+    banner VARCHAR(512),         -- optional image URL for the event
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Optional: Indexes for faster searching/filtering
+CREATE INDEX idx_events_club_id ON events(club_id);
+CREATE INDEX idx_events_date ON events(date);
+CREATE INDEX idx_events_title ON events(title);
+
+/////////////////////////////////
+
+CREATE TABLE posts (
+    id SERIAL PRIMARY KEY,
+    club_id INTEGER REFERENCES clubs(club_id) ON DELETE CASCADE,
+    author VARCHAR(255),
+    author_avatar VARCHAR(512),
+    content TEXT,
+    created_at TIMESTAMP DEFAULT NOW(),
+    image VARCHAR(512),
+    video VARCHAR(512)
+);
+
+//////////////////
+
+
+INSERT INTO posts (club_id, author, author_avatar, content, image, video)
+VALUES 
+-- Post with image only
+(1, 'Alice Johnson', 'https://randomuser.me/api/portraits/women/1.jpg',
+ 'Excited to share photos from our recent coding workshop! 💻',
+ 'https://images.unsplash.com/photo-1581090700227-1e8a5b1fca4b', NULL),
+
+-- Post with video only
+(1, 'Bob Smith', 'https://randomuser.me/api/portraits/men/2.jpg',
+ 'Check out this amazing tech talk from last night!',
+ NULL, 'https://www.youtube.com/watch?v=2ePf9rue1Ao'),
+
+-- Post with both image and video
+(2, 'Cynthia Lee', 'https://randomuser.me/api/portraits/women/3.jpg',
+ 'Photography walk was amazing! Here’s a recap 📸🎥',
+ 'https://images.unsplash.com/photo-1504198458649-3128b932f49b',
+ 'https://www.youtube.com/watch?v=ScMzIvxBSi4'),
+
+-- Text-only post
+(2, 'David Park', 'https://randomuser.me/api/portraits/men/4.jpg',
+ 'Reminder: Submit your entries for the upcoming photo contest by Friday!',
+ NULL, NULL);
+
+
+////////////////////
+
+
+
+UPDATE clubs
+SET tags = ARRAY['photography', 'fitness', 'student']
+WHERE club_id = 1;
+
+UPDATE clubs
+SET tags = ARRAY['coding', 'tech', 'innovation']
+WHERE club_id = 2;
+
+UPDATE clubs
+SET tags = ARRAY['art', 'design', 'creativity']
+WHERE club_id = 3;
+
+///////////////////
+
+ALTER TABLE clubs
+ADD COLUMN leader_id INTEGER,         -- If you want to reference a user as leader
+ADD COLUMN leader_name VARCHAR(100),  -- If you want to store leader's name
+ADD COLUMN is_approved BOOLEAN DEFAULT TRUE,
+ADD COLUMN members TEXT[];            -- If you want to store member IDs or names
+
+////////////
+
+
+ALTER TABLE users
+ADD COLUMN role VARCHAR(20) DEFAULT 'member',
+ADD COLUMN community VARCHAR(100),
+ADD COLUMN location VARCHAR(100);
+
+////////////////
+
+CREATE TABLE club_members (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(user_id) ON DELETE CASCADE,
+    club_id INTEGER REFERENCES clubs(club_id) ON DELETE CASCADE,
+    role VARCHAR(20) DEFAULT 'member', -- optional: 'member', 'leader', etc.
+    joined_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Optional: Prevent duplicate memberships
+CREATE UNIQUE INDEX idx_unique_membership ON club_members(user_id, club_id);
+
+
+/////////////////////////////
+
+
+CREATE TABLE club_posts (
+    id SERIAL PRIMARY KEY,
+    club_id INTEGER REFERENCES clubs(club_id) ON DELETE CASCADE,
+    author_id INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
+    content TEXT NOT NULL,
+    image TEXT,         -- URL or path to image
+    video TEXT,         -- URL or path to video
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+
+///////////////////////
+
+INSERT INTO clubs (
+    name,
+    description,
+    detailed_description,
+    category,
+    banner_image,
+    logo_image,
+    created_at,
+    updated_at,
+    last_activity,
+    created_by,
+    member_count,
+    is_featured,
+    is_public,
+    membership_approval_required,
+    leader_id,
+    leader_name,
+    is_approved,
+    members,
+    tags
+)
+VALUES (
+    'Chess Club',
+    'A club for chess lovers to connect and play matches.',
+    'The Chess Club welcomes players of all skill levels. Weekly sessions, internal tournaments, and strategy workshops help players grow and enjoy the game.',
+    'Board Games',
+    'https://yavuzceliker.github.io/sample-banner.jpg',
+    'https://yavuzceliker.github.io/sample-logo.png',
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP,
+    CURRENT_TIMESTAMP,
+    2,  -- assuming user_id 2 exists
+    15,
+    TRUE,
+    TRUE,
+    FALSE,
+    2,
+    'Alice Johnson',
+    TRUE,
+    ARRAY['bob_the_player', 'charlie123', 'diana_k'],
+    ARRAY['strategy', 'chess', 'games', 'community']
+);
+
+
+///////////////////////////
+
+
+CREATE TABLE post_reactions (
+  id SERIAL PRIMARY KEY,
+  post_id INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(user_id) ON DELETE CASCADE,
+  reaction_type VARCHAR(32), -- e.g. 'like', 'love', 'laugh'
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+///////////////////////
+
+
+
+CREATE TABLE post_comments (
+  id SERIAL PRIMARY KEY,
+  post_id INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(user_id) ON DELETE CASCADE,
+  comment TEXT,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+
+
+
+SELECT c.*, u.username AS leader_name
+FROM clubs c
+LEFT JOIN users u ON c.leader_id = u.user_id;
+
+
+SELECT c.name AS club_name, u.username AS leader_username
+FROM clubs c
+LEFT JOIN users u ON c.leader_id = u.user_id;
+
+
+
+
+CREATE OR REPLACE FUNCTION update_leader_name()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF NEW.leader_id IS NOT NULL THEN
+    SELECT u.first_name || ' ' || u.last_name INTO NEW.leader_name
+    FROM users u
+    WHERE u.user_id = NEW.leader_id;
+  ELSE
+    NEW.leader_name := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_update_leader_name
+BEFORE INSERT OR UPDATE ON clubs
+FOR EACH ROW
+EXECUTE FUNCTION update_leader_name();
+
+
+
+UPDATE clubs c
+SET member_count = cm.count
+FROM (
+    SELECT club_id, COUNT(*) AS count
+    FROM club_members
+    GROUP BY club_id
+) cm
+WHERE c.club_id = cm.club_id;
+
+
+
+UPDATE clubs
+SET member_count = 0
+WHERE club_id NOT IN (SELECT DISTINCT club_id FROM club_members);
+
+
+
+
+CREATE OR REPLACE FUNCTION refresh_member_count()
+RETURNS TRIGGER AS $$
+BEGIN
+    -- If a member was removed or moved, update the old club's count
+    IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND OLD.club_id <> NEW.club_id) THEN
+        UPDATE clubs
+        SET member_count = (
+            SELECT COUNT(*) FROM club_members WHERE club_id = OLD.club_id
+        )
+        WHERE club_id = OLD.club_id;
+    END IF;
+
+    -- If a member was added or moved, update the new club's count
+    IF TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND OLD.club_id <> NEW.club_id) THEN
+        UPDATE clubs
+        SET member_count = (
+            SELECT COUNT(*) FROM club_members WHERE club_id = NEW.club_id
+        )
+        WHERE club_id = NEW.club_id;
+    END IF;
+
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+
+
+
+
+
+CREATE TRIGGER sync_member_count
+AFTER INSERT OR DELETE OR UPDATE OF club_id
+ON club_members
+FOR EACH ROW
+EXECUTE FUNCTION refresh_member_count();
+
+ALTER TABLE posts
+ADD COLUMN author_id INTEGER REFERENCES users(user_id) ON DELETE SET NULL;
+
+
+-- For post_reactions:
+ALTER TABLE post_reactions DROP CONSTRAINT IF EXISTS post_reactions_post_id_fkey;
+
+ALTER TABLE post_reactions
+ADD CONSTRAINT post_reactions_post_id_fkey
+FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE;
+
+-- For post_comments:
+ALTER TABLE post_comments DROP CONSTRAINT IF EXISTS post_comments_post_id_fkey;
+
+ALTER TABLE post_comments
+ADD CONSTRAINT post_comments_post_id_fkey
+FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE post_reactions
+ADD CONSTRAINT reaction_type_check
+CHECK (reaction_type IN ('like', 'love', 'laugh', 'celebrate', 'sad'));
+
+
+
+
+ALTER TABLE post_reactions
+  ADD CONSTRAINT unique_user_post UNIQUE (post_id, user_id);
+
+
+  ALTER TABLE posts ADD COLUMN updated_at TIMESTAMP;
+
+ALTER TABLE club_members
+ADD COLUMN application_data JSONB;
+
+
+
+-- For banner_image
+ALTER TABLE clubs ALTER COLUMN banner_image TYPE TEXT;
+
+-- For category
+ALTER TABLE clubs ALTER COLUMN category TYPE VARCHAR(255);
+
+-- For activities (if you have a separate column)
+ALTER TABLE clubs ALTER COLUMN activities TYPE TEXT;

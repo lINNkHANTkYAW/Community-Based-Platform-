@@ -1,0 +1,1296 @@
+import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import Header from '@/components/Layout/Header';
+import Sidebar from '@/components/Layout/Sidebar';
+import { mockClubs } from '@/lib/mockData';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ArrowLeft, Users, Calendar, MessageSquare, Tag, Clock, MapPin } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+import JoinClubDialog from '@/components/Forms/JoinClubDialog';
+import JoinSuccessDialog from '@/components/Forms/JoinSuccessDialog';
+
+const ClubDetail = ({ setSearch, onClose }) => {
+  const { clubId } = useParams();
+  const navigate = useNavigate();
+
+  const [posts, setPosts] = useState([]);
+  const [newPost, setNewPost] = useState('');
+  const [club, setClub] = useState(null);
+  const [commentInputs, setCommentInputs] = useState({}); // For managing comment input fields
+  const [expandedComments, setExpandedComments] = useState({}); // For managing expanded comments
+  const [showJoinDialog, setShowJoinDialog] = useState(false);
+  const [showSuccessDialog, setShowSuccessDialog] = useState(false);
+  const [editingCommentId, setEditingCommentId] = useState(null);
+  const [editCommentText, setEditCommentText] = useState('');
+  const [openMenuCommentId, setOpenMenuCommentId] = useState(null);
+  const [openMenuPostId, setOpenMenuPostId] = useState(null);
+  const [editingPostId, setEditingPostId] = useState(null);
+  const [editPostText, setEditPostText] = useState('');
+  const [alert, setAlert] = useState('');
+  const [showLeaveDialog, setShowLeaveDialog] = useState(false);
+  const [postImages, setPostImages] = useState([]);
+  const [bannerImage, setBannerImage] = useState<File | null>(null);
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [videoUrl, setVideoUrl] = useState('');
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+
+  // MOVE THESE HOOKS UP HERE!
+  const [editingClubInfo, setEditingClubInfo] = useState(false);
+  const [aboutText, setAboutText] = useState('');
+  const [descriptionText, setDescriptionText] = useState('');
+  const [activitiesText, setActivitiesText] = useState('');
+  const [tagsText, setTagsText] = useState('');
+  const [tagsArray, setTagsArray] = useState<string[]>([]);
+
+  // Replace postImage with an array
+  const mapPosts = apiPosts => apiPosts.map(post => {
+    const rx = post.reactions || {};
+    return {
+      id: post.id,
+      clubId: String(post.club_id),
+      author: post.author,
+      authorId: post.author_id,
+      authorAvatar: post.author_avatar,
+      authorEmail: post.author_email || post.authorEmail || '',
+      content: post.content,
+      createdAt: post.created_at,
+      image:
+        typeof post.image === 'string'
+          ? post.image.startsWith('[')
+            ? JSON.parse(post.image)
+            : post.image
+          : post.image,
+      video: post.video,
+      reactions: {
+        like: rx.like || 0,
+        love: rx.love || 0,
+        laugh: rx.laugh || 0,
+        celebrate: rx.celebrate || 0,
+        sad: rx.sad || 0,
+      },
+      comments: post.comments || [],
+      comment_count: (post.comments?.length) || 0,
+      userReaction: post.userReaction || null,
+    };
+  });
+
+  useEffect(() => {
+    fetch(`http://localhost:4000/api/clubs/${clubId}`, { credentials: 'include' })
+      .then(res => res.json())
+      .then(data => setClub({
+        ...data,
+        id: Number(data.id || data.club_id),
+        banner: data.banner_image || data.banner || '', // <-- always use banner_image first
+        memberCount: data.memberCount || data.member_count,
+        leaderName: data.leaderName || data.leader_name,
+        lastActivity: data.lastActivity || data.last_activity,
+        tags: data.tags || [],
+        about: data.about || '',           // <-- use about column
+        activities: data.activities || '', // <-- use activities column
+        category: data.category || '',     // <-- add this line
+      }));
+  }, [clubId]);
+
+  useEffect(() => {
+    fetch(`http://localhost:4000/api/clubs/${clubId}/posts`, { credentials: 'include' })
+      .then(res => res.json())
+      .then(apiPosts => setPosts(mapPosts(apiPosts)));
+  }, [clubId]);
+
+  useEffect(() => {
+    if (club) {
+      setAboutText(club.about || '');
+      setDescriptionText(club.description || '');
+      setActivitiesText(club.activities || '');
+      setBannerImage(null);
+      setTagsArray(club.tags || []);
+      setTagsText((club.tags || []).join(', '));
+    }
+  }, [club]);
+
+  // Loading state
+  if (!club) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <span className="text-muted-foreground">Loading club...</span>
+      </div>
+    );
+  }
+
+  // Place here:
+  const user = JSON.parse(localStorage.getItem('user') || '{}');
+  console.log('Current user ID:', String(user.user_id || user.id)); // Should log "21"
+  const isLeader =
+    (club.leaderEmail || '').trim().toLowerCase() === (user.email || '').trim().toLowerCase();
+  const isMember = club.isMember || isLeader;
+  const isPrivileged = user.role === 'admin' || user.role === 'supervisor';
+
+  console.log('club.leaderEmail:', club.leaderEmail);
+  console.log('user.email:', user.email);
+  console.log('isLeader:', isLeader);
+  console.log('club.isMember:', club.isMember);
+  console.log('isMember:', isMember);
+  console.log('club.id:', club.id, typeof club.id);
+
+  const handleJoinChatroom = () => {
+    navigate(`/clubs/${club.id}/chat`);
+  };
+
+  const handleSeeEvents = () => {
+    navigate(`/clubs/${club.id}/events`);
+  };
+
+  // Example for posting
+  const handlePost = async (e) => {
+    e.preventDefault();
+    if (!newPost.trim() && postImages.length === 0 && !videoUrl.trim() && !videoFile) return;
+
+    const formData = new FormData();
+    formData.append('content', newPost);
+    postImages.forEach(img => formData.append('images', img));
+    if (videoUrl.trim()) formData.append('video', videoUrl.trim());
+    if (videoFile) formData.append('videoFile', videoFile);
+
+    await fetch(`http://localhost:4000/api/clubs/${clubId}/posts`, {
+      method: 'POST',
+      credentials: 'include',
+      body: formData,
+    });
+
+    setAlert('Post created!');
+    setTimeout(() => setAlert(''), 3500);
+
+    // Re-fetch posts to show the new post
+    fetch(`http://localhost:4000/api/clubs/${clubId}/posts`, { credentials: 'include' })
+      .then(res => res.json())
+      .then(apiPosts => setPosts(mapPosts(apiPosts)));
+
+    setNewPost('');
+    setPostImages([]);
+    setVideoUrl('');
+    setVideoFile(null);
+  };
+
+  const handleFileChange = (e) => {
+    const files = Array.from(e.target.files || []);
+    setPostImages(files);
+  };
+
+  const handleReact = async (postId, reactionType) => {
+    const res = await fetch(`http://localhost:4000/api/clubs/posts/${postId}/react`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ reactionType }),
+    });
+    const updated = await res.json();
+
+    setPosts(prevPosts =>
+      prevPosts.map(post =>
+        post.id === postId
+          ? {
+              ...post,
+              reactions: updated.reactions,
+              userReaction: updated.userReaction,
+            }
+          : post
+      )
+    );
+  };
+
+  const handleAddComment = async (e, postId) => {
+    e.preventDefault();
+    const comment = commentInputs[postId];
+    if (!comment) return;
+
+    await fetch(`http://localhost:4000/api/clubs/posts/${postId}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ comment }),
+    });
+
+    // Re-fetch posts to update comments
+    fetch(`http://localhost:4000/api/clubs/${clubId}/posts`, { credentials: 'include' })
+      .then(res => res.json())
+      .then(apiPosts => setPosts(mapPosts(apiPosts)));
+
+    setCommentInputs({ ...commentInputs, [postId]: '' }); // Clear the comment input
+
+    setAlert('Comment posted!');
+    setTimeout(() => setAlert(''), 3500);
+  };
+
+  const handleEditComment = async (postId, commentId) => {
+    await fetch(`http://localhost:4000/api/clubs/posts/${postId}/comments/${commentId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ comment: editCommentText }),
+    });
+    setEditingCommentId(null);
+    setEditCommentText('');
+
+    // Re-fetch posts to update comments and always parse images
+    fetch(`http://localhost:4000/api/clubs/${clubId}/posts`, { credentials: 'include' })
+      .then(res => res.json())
+      .then(apiPosts => setPosts(mapPosts(apiPosts)));
+
+    setAlert('Comment updated!');
+    setTimeout(() => setAlert(''), 3500);
+  };
+
+  const handleDeleteComment = async (postId, commentId) => {
+    await fetch(`http://localhost:4000/api/clubs/posts/${postId}/comments/${commentId}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+
+    // Re-fetch posts to update comments and always parse images
+    fetch(`http://localhost:4000/api/clubs/${clubId}/posts`, { credentials: 'include' })
+      .then(res => res.json())
+      .then(apiPosts => setPosts(mapPosts(apiPosts)));
+
+    setAlert('Comment deleted!');
+    setTimeout(() => setAlert(''), 3500);
+  };
+
+  const upcomingEvents = [
+    {
+      id: '1',
+      title: 'Weekly Photography Walk',
+      date: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+      location: 'Central Park',
+      attendees: 12
+    },
+    {
+      id: '2',
+      title: 'Portrait Photography Workshop',
+      date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      location: 'Community Center',
+      attendees: 8
+    }
+  ];
+
+  const recentAnnouncements = [
+    {
+      id: '1',
+      title: 'New Camera Equipment Available',
+      content: 'We have new Canon lenses available for club members to borrow.',
+      date: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+    },
+    {
+      id: '2',
+      title: 'Photo Contest Submission Deadline',
+      content: 'Submit your best shots by Friday for our monthly contest!',
+      date: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000)
+    }
+  ];
+
+  const clubPosts = posts.filter(post => post.clubId === String(clubId));
+
+  const handleSaveClubInfo = async () => {
+    const formData = new FormData();
+    formData.append('about', aboutText);
+    formData.append('description', descriptionText);
+    formData.append('activities', activitiesText);
+    formData.append('tags', tagsText); // Send tags as comma-separated string
+    if (bannerImage) {
+      formData.append('banner_image', bannerImage);
+    }
+
+    await fetch(`http://localhost:4000/api/clubs/${club.id}`, {
+      method: 'PUT',
+      credentials: 'include',
+      body: formData,
+    });
+    setEditingClubInfo(false);
+    setAlert('Club info updated!');
+    setTimeout(() => setAlert(''), 3500);
+    fetch(`http://localhost:4000/api/clubs/${clubId}`, { credentials: 'include' })
+      .then(res => res.json())
+      .then(data => setClub({
+        ...data,
+        id: Number(data.id || data.club_id),
+        banner: data.banner_image || data.banner || '',
+        memberCount: data.memberCount || data.member_count,
+        leaderName: data.leaderName || data.leader_name,
+        lastActivity: data.lastActivity || data.last_activity,
+        tags: data.tags || [],
+        about: data.about || '',
+        activities: data.activities || '',
+        category: data.category || '',
+      }));
+  };
+
+  return (
+    <div className="min-h-screen bg-background">
+      <Header />
+      <div className="flex">
+        <Sidebar className="hidden lg:block fixed left-0 top-16 h-[calc(100vh-4rem)] border-r border-border bg-background" />
+        
+        <main className="flex-1 lg:ml-64 p-6">
+          <div className="max-w-6xl mx-auto space-y-6">
+            {/* Back Button */}
+            <Button
+              variant="ghost"
+              onClick={() => {
+             if (user.role === 'admin') {
+      navigate('/admin/clubs');
+    } else if (user.role === 'supervisor') {
+      navigate('/supervisor-clubs-list');
+    } else if (user.role === 'club_leader') {
+      navigate('/club-leader/clubs');
+    } else {
+      navigate('/clubs');
+    }
+              }}
+              className="mb-4"
+            >
+              <ArrowLeft className="h-4 w-4 mr-2" />
+              Back to Clubs
+            </Button>
+
+            {/* Club Header */}
+            <div className="relative w-full">
+              <img
+                src={club.banner?.startsWith('/uploads/')
+                  ? `http://localhost:4000${club.banner}`
+                  : club.banner}
+                alt={club.name}
+                className="w-full h-full object-cover rounded-lg"
+                style={{ aspectRatio: "16/6", maxHeight: "500px" }}
+              />
+              <div className="absolute top-4 right-4">
+                <Badge variant="secondary" className="bg-background/80 backdrop-blur">
+                  {club.category}
+                </Badge>
+              </div>
+            </div>
+
+            {/* Club Info */}
+            <div className="grid lg:grid-cols-3 gap-6">
+              <div className="lg:col-span-2 space-y-6">
+                <Card>
+                  <CardHeader>
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <CardTitle className="text-3xl font-bold mb-2">{club.name}</CardTitle>
+                        <p className="text-muted-foreground text-lg">{club.description}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Users className="h-5 w-5 text-muted-foreground" />
+                        <span className="font-medium">{club.memberCount} members</span>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="flex items-center space-x-4">
+                        <Avatar className="h-10 w-10">
+                          <AvatarImage
+                            src={
+                              club.leaderProfilePicture?.startsWith('/uploads/')
+                                ? `http://localhost:4000${club.leaderProfilePicture}`
+                                : club.leaderProfilePicture || `https://ui-avatars.com/api/?name=${encodeURIComponent(club.leaderName || '')}`
+                            }
+                            alt={club.leaderName}
+                          />
+                          <AvatarFallback>
+                            {club.leaderName?.split(' ').map(n => n[0]).join('')}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div>
+                         <p
+  className="font-medium cursor-pointer hover:text-primary transition-colors"
+  onClick={() => {
+    const user = JSON.parse(localStorage.getItem('user') || '{}');
+    const myId = String(user.user_id || user.id || '');
+    const myEmail = String(user.email || '').toLowerCase();
+    const leaderId = String(club.leaderId || club.leader_id || '');
+    const leaderEmail = String(club.leaderEmail || '').toLowerCase();
+
+    if ((leaderId && myId && leaderId === myId) ||
+        (leaderEmail && myEmail && leaderEmail === myEmail)) {
+      navigate('/profile');
+    } else if (leaderId) {
+      navigate(`/profile/${leaderId}`);
+    }
+  }}
+>
+  {club.leaderUsername || club.leaderName}
+</p>
+                          <p className="text-sm text-muted-foreground">Club Leader</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center space-x-2 text-sm text-muted-foreground">
+                        <Clock className="h-4 w-4" />
+                        <span>Active {formatDistanceToNow(new Date(club.lastActivity), { addSuffix: true })}</span>
+                      </div>
+                    </div>
+
+                    {club.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mb-6">
+                        {club.tags.map((tag) => (
+                          <Badge
+                            key={tag}
+                            variant="outline"
+                            className="text-sm cursor-pointer hover:bg-primary hover:text-white transition"
+                            onClick={() => {
+                              setSearch(tag);
+                              onClose(); // Close modal after clicking tag
+                            }}
+                          >
+                            <Tag className="h-3 w-3 mr-1" />
+                            {tag}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex gap-3">
+                      <Button onClick={handleJoinChatroom} className="flex-1">
+                        <MessageSquare className="h-4 w-4 mr-2" />
+                        Join Chatroom
+                      </Button>
+                      <Button onClick={handleSeeEvents} variant="outline" className="flex-1">
+                        <Calendar className="h-4 w-4 mr-2" />
+                        View Events
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Tabs Content */}
+                <Tabs defaultValue="about" className="w-full">
+                  <TabsList className="grid w-full grid-cols-3">
+                    <TabsTrigger value="about">About</TabsTrigger>
+                    <TabsTrigger value="events">Events</TabsTrigger>
+                    <TabsTrigger value="announcements">Announcements</TabsTrigger>
+                  </TabsList>
+                  
+                  <TabsContent value="about" className="space-y-4">
+                    <Card>
+                      <CardHeader className="flex flex-row justify-between items-center">
+                        <CardTitle>About This Club</CardTitle>
+                        {isLeader && !editingClubInfo && (
+                          <Button size="sm" variant="outline" onClick={() => setEditingClubInfo(true)}>
+                            Edit
+                          </Button>
+                        )}
+                      </CardHeader>
+                      <CardContent>
+                        {editingClubInfo ? (
+                          <div className="space-y-4">
+                            <div>
+                              <label className="font-semibold pb-1 pl-1 block">Banner Image:</label>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={e => setBannerImage(e.target.files?.[0] || null)}
+                                className="w-full border rounded-lg px-3 py-2 text-white bg-yellow-900"
+                              />
+                              {bannerImage && (
+                                <img
+                                  src={URL.createObjectURL(bannerImage)}
+                                  alt="Banner Preview"
+                                  className="mt-2 rounded-lg border"
+                                  style={{ maxWidth: '100%', height: 'auto', display: 'block' }}
+                                />
+                              )}
+                            </div>
+                            <div>
+                              <label className="font-semibold pb-1 pl-1 block">Description:</label>
+                              <textarea
+                                className="w-full border rounded-lg px-3 py-2 text-white bg-yellow-900"
+                                value={descriptionText}
+                                onChange={e => setDescriptionText(e.target.value)}
+                                rows={2}
+                              />
+                            </div>
+                            <div>
+                              <label className="font-semibold pb-1 pl-1 block">About:</label>
+                              <textarea
+                                className="w-full border rounded-lg px-3 py-2 text-white bg-yellow-900"
+                                value={aboutText}
+                                onChange={e => setAboutText(e.target.value)}
+                                rows={3}
+                              />
+                            </div>
+                            <div>
+                              <label className="font-semibold pb-1 pl-1 block">Activities:</label>
+                              <textarea
+                                className="w-full border rounded-lg px-3 py-2 text-white bg-yellow-900"
+                                value={activitiesText}
+                                onChange={e => setActivitiesText(e.target.value)}
+                                rows={3}
+                              />
+                            </div>
+                            <div>
+                              <label className="font-semibold pb-1 pl-1 block">Tags (comma separated):</label>
+                              <input
+                                type="text"
+                                className="w-full border rounded-lg px-3 py-2 text-white bg-yellow-900"
+                                value={tagsText}
+                                onChange={e => {
+                                  setTagsText(e.target.value);
+                                  setTagsArray(e.target.value.split(',').map(tag => tag.trim()).filter(tag => tag));
+                                }}
+                                placeholder="e.g. photography, nature, art"
+                              />
+                              <div className="flex flex-wrap gap-2 mt-2">
+                                {tagsArray.map((tag, idx) => (
+                                  <Badge key={tag} variant="outline" className="text-sm bg-black text-white">
+                                    {tag}
+                                    <button
+                                      type="button"
+                                      className="ml-2 text-red-400 hover:text-red-600"
+                                      onClick={() => {
+                                        const newTags = tagsArray.filter((_, i) => i !== idx);
+                                        setTagsArray(newTags);
+                                        setTagsText(newTags.join(', '));
+                                      }}
+                                    >
+                                      ×
+                                    </button>
+                                  </Badge>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="flex gap-2 mt-2">
+                              <Button size="sm" onClick={handleSaveClubInfo}>Save</Button>
+                              <Button size="sm" variant="ghost" onClick={() => setEditingClubInfo(false)}>Cancel</Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="text-muted-foreground leading-relaxed">{club.about}</p>
+                            <div className="mt-6 space-y-4">
+                              <h4 className="font-semibold">What We Do:</h4>
+                              <ul className="space-y-2 text-muted-foreground">
+                                {club.activities?.split('\n').map((activity, idx) => (
+                                  <li key={idx}>• {activity}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          </>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </TabsContent>
+                  
+                  <TabsContent value="events" className="space-y-4">
+                    {upcomingEvents.map((event) => (
+                      <Card key={event.id}>
+                        <CardContent className="pt-6">
+                          <div className="flex items-start justify-between">
+                            <div className="space-y-1">
+                              <h4 className="font-semibold">{event.title}</h4>
+                              <div className="flex items-center text-sm text-muted-foreground space-x-4">
+                                <div className="flex items-center">
+                                  <Calendar className="h-4 w-4 mr-1" />
+                                  {event.date.toLocaleDateString()}
+                                </div>
+                                <div className="flex items-center">
+                                  <MapPin className="h-4 w-4 mr-1" />
+                                  {event.location}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center text-sm text-muted-foreground">
+                              <Users className="h-4 w-4 mr-1" />
+                              {event.attendees} attending
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </TabsContent>
+                  
+                  <TabsContent value="announcements" className="space-y-4">
+                    {recentAnnouncements.map((announcement) => (
+                      <Card key={announcement.id}>
+                        <CardContent className="pt-6">
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between">
+                              <h4 className="font-semibold">{announcement.title}</h4>
+                              <span className="text-xs text-muted-foreground">
+                                {formatDistanceToNow(announcement.date, { addSuffix: true })}
+                              </span>
+                            </div>
+                            <p className="text-muted-foreground">{announcement.content}</p>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </TabsContent>
+                </Tabs>
+              </div>
+
+              {/* Sidebar */}
+              <div className="space-y-6">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Quick Actions</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <Button onClick={handleJoinChatroom} className="w-full">
+                      <MessageSquare className="h-4 w-4 mr-2" />
+                      Join Chatroom
+                    </Button>
+                    <Button onClick={handleSeeEvents} variant="outline" className="w-full">
+                      <Calendar className="h-4 w-4 mr-2" />
+                      View All Events
+                    </Button>
+                    {/* Leave Club Button in Quick Actions */}
+                    {isMember && !isLeader && (
+                      <Button
+                        variant="destructive"
+                        className="w-full"
+                        onClick={() => setShowLeaveDialog(true)}
+                      >
+                        Leave Club
+                      </Button>
+                    )}
+                    {(isLeader ||
+  user.role === 'admin' ||
+  (user.role === 'supervisor' && club.supervisors?.includes((user.email || '').trim().toLowerCase()))
+) && (
+  <Button
+    variant="destructive"
+    className="w-full"
+    onClick={() => setShowDeleteDialog(true)}
+  >
+    Delete Club
+  </Button>
+)}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Club Stats</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="flex justify-between">
+                      <span
+  className={`text-muted-foreground${(isMember || isLeader || isPrivileged) ? ' text-blue-500 cursor-pointer hover:text-primary' : ''}`}
+  style={{ textDecoration: 'none' }}
+  onClick={() => {
+    if (isMember || isLeader || isPrivileged) {
+      navigate(`/clubs/${club.id}/members`);
+    }
+  }}
+  title={(isMember || isLeader || isPrivileged) ? "View Members" : undefined}
+>
+  Members
+</span>
+                      <span className="font-medium">{club.memberCount}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Upcoming Events</span>
+                      <span className="font-medium">{upcomingEvents.length}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Category</span>
+                      <span className="font-medium">{club.category}</span>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+
+            {/* Club Posts Section */}
+            <Card className="mt-6">
+              <CardHeader>
+                <CardTitle>Club Posts</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {isMember || isPrivileged ? (
+                  <>
+                    {/* Post form */}
+                    <form onSubmit={handlePost} className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-center" encType="multipart/form-data">
+                      <textarea
+                        className="flex-[0.85] border rounded-lg px-3 py-2 bg-background text-foreground placeholder-gray-400 border-cyan-400 resize-y"
+                        placeholder="Share something with the club..."
+                        value={newPost}
+                        onChange={e => setNewPost(e.target.value)}
+                        rows={2}
+                      />
+                      <div className="relative flex items-center">
+    <input
+      type="file"
+      accept="image/*"
+      multiple
+      className="border rounded-lg px-2 py-1 bg-background text-foreground border-cyan-400"
+      onChange={handleFileChange}
+    />
+  </div>
+  <input
+    type="file"
+    accept="video/*"
+    className="border rounded-lg px-2 py-1 bg-background text-foreground border-cyan-400"
+    onChange={e => setVideoFile(e.target.files?.[0] || null)}
+  />
+  <input
+    type="text"
+    className="border rounded-lg px-2 py-1 bg-background text-foreground border-cyan-400"
+    placeholder="YouTube video URL (optional)"
+    value={videoUrl}
+    onChange={e => setVideoUrl(e.target.value)}
+  />
+  <Button type="submit">Post</Button>
+                    </form>
+                    {postImages.length > 0 && (
+                      <div className="flex gap-2 mt-2 flex-wrap">
+                        {postImages.map((file, idx) => (
+                          <div key={idx} className="relative inline-block">
+                            <img
+                              src={URL.createObjectURL(file)}
+                              alt="Preview"
+                              className="rounded-lg border w-24 h-24 object-cover"
+                            />
+                            <button
+                              type="button"
+                              className="absolute top-1 right-1 bg-black/70 text-white rounded-full p-1 hover:bg-red-600 transition"
+                              onClick={() => setPostImages(postImages.filter((_, i) => i !== idx))}
+                              aria-label="Remove image"
+                              style={{ lineHeight: 0 }}
+                            >
+                              <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+                                <path d="M6 6L14 14M14 6L6 14" stroke="white" strokeWidth="2" strokeLinecap="round"/>
+                              </svg>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {/* Posts feed */}
+                    <div className="space-y-6">
+                      {clubPosts.length === 0 && (
+  <div className="text-muted-foreground text-center">No posts yet.</div>
+)}
+{clubPosts.map(post => {
+                        const myEmail = String(user.email || '').toLowerCase();
+                        const authorEmail = String(post.authorEmail || '').toLowerCase();
+                        const isOwnPost = authorEmail && myEmail && authorEmail === myEmail;
+
+                        async function handleDeletePost(id) {
+                          await fetch(`http://localhost:4000/api/clubs/posts/${id}`, {
+                            method: 'DELETE',
+                            credentials: 'include',
+                          });
+
+                          // Re-fetch posts and always parse images
+                          fetch(`http://localhost:4000/api/clubs/${clubId}/posts`, { credentials: 'include' })
+                            .then(res => res.json())
+                            .then(apiPosts => setPosts(mapPosts(apiPosts)));
+
+                          setAlert('Post deleted!');
+                          setTimeout(() => setAlert(''), 3500);
+                        }
+
+                        async function handleEditPost(postId) {
+                          const formData = new FormData();
+                          formData.append('content', editPostText);
+
+                          // Preserve existing images
+                          const post = posts.find(p => p.id === postId);
+                          if (Array.isArray(post.image)) {
+                            formData.append('existingImages', JSON.stringify(post.image));
+                          } else if (post.image) {
+                            formData.append('existingImages', JSON.stringify([post.image]));
+                          }
+
+                          await fetch(`http://localhost:4000/api/clubs/posts/${postId}`, {
+                            method: 'PUT',
+                            credentials: 'include',
+                            body: formData,
+                          });
+                          setEditingPostId(null);
+                          setEditPostText('');
+
+                          // Re-fetch posts and always parse images
+                          fetch(`http://localhost:4000/api/clubs/${clubId}/posts`, { credentials: 'include' })
+                            .then(res => res.json())
+                            .then(apiPosts => setPosts(mapPosts(apiPosts)));
+
+                          setAlert('Post edited!');
+                          setTimeout(() => setAlert(''), 3500);
+                        }
+
+                        return (
+                          <div key={post.id} className="flex gap-3 border-b pb-4">
+                            <Avatar>
+                              <AvatarImage
+                                src={
+                                  post.authorAvatar?.startsWith('/uploads/')
+                                    ? `http://localhost:4000${post.authorAvatar}`
+                                    : post.authorAvatar
+                                }
+                                alt={post.author}
+                              />
+                              <AvatarFallback>{post.author[0]}</AvatarFallback>
+                            </Avatar>
+                            <div className="flex-1">
+                              <div className="flex items-center gap-2 relative">
+                                <span
+  className="font-medium text-white cursor-pointer hover:text-blue-500"
+  style={{ textDecoration: 'none' }}
+  onClick={() => {
+    // Try to get user_id, id, or fallback to email
+    const myId = String(user.user_id || user.id || '');
+    const authorId = String(post.authorId || '');
+    const myEmail = String(user.email || '').toLowerCase();
+    const authorEmail = String(post.authorEmail || '').toLowerCase();
+
+    console.log('myId:', myId, 'authorId:', authorId, 'myEmail:', myEmail, 'authorEmail:', authorEmail);
+
+    if ((authorId && myId && authorId === myId) ||
+        (authorEmail && myEmail && authorEmail === myEmail)) {
+      navigate('/profile'); // Go to your own profile
+    } else if (authorId) {
+      navigate(`/profile/${authorId}`); // Go to ViewProfile for others
+    }
+  }}
+>
+  {post.author}
+</span>
+
+                                <span className="text-xs text-muted-foreground">
+                                  {formatDistanceToNow(new Date(post.createdAt), { addSuffix: true })}
+                                </span>
+                                {/* Three dots menu for own post */}
+                                {isOwnPost && (
+                                  <div className="relative ml-auto">
+                                    <button
+                                      className="p-1 rounded-full hover:bg-gray-700"
+                                      onClick={() =>
+                                        setOpenMenuPostId(openMenuPostId === post.id ? null : post.id)
+                                      }
+                                      type="button"
+                                      aria-label="Post actions"
+                                    >
+                                      <span className="text-xl">⋯</span>
+                                    </button>
+                                    {openMenuPostId === post.id && (
+                                      <div className="absolute right-0 mt-2 w-28 bg-white rounded shadow-lg z-10">
+                                        <button
+                                          className="block w-full text-left px-4 py-2 text-sm text-black hover:bg-gray-100"
+                                          onClick={() => {
+                                            setEditingPostId(post.id);
+                                            setEditPostText(post.content);
+                                            setOpenMenuPostId(null);
+                                          }}
+                                        >
+                                          Edit
+                                        </button>
+                                        <button
+                                          className="block w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-gray-100"
+                                          onClick={() => {
+                                            handleDeletePost(post.id);
+                                            setOpenMenuPostId(null);
+                                          }}
+                                        >
+                                          Delete
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                              {/* Post content or edit input */}
+                              {editingPostId === post.id ? (
+                                <div className="flex items-center gap-2 mt-1">
+                                  <input
+                                    value={editPostText}
+                                    onChange={e => setEditPostText(e.target.value)}
+                                    className="border rounded px-2 py-1 text-sm text-black flex-1"
+                                  />
+                                  <Button
+                                    size="sm"
+                                    onClick={() => handleEditPost(post.id)}
+                                    className="ml-2"
+                                  >
+                                    Save
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setEditingPostId(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              ) : (
+                                <div className="mt-1">{post.content}</div>
+                              )}
+                              {post.image &&
+  (Array.isArray(post.image)
+    ? post.image.map((imgUrl, idx) => (
+        <img
+          key={idx}
+          src={imgUrl.startsWith('/uploads/')
+            ? `http://localhost:4000${imgUrl}`
+            : imgUrl}
+          alt=""
+          className="mt-2 rounded-lg border"
+          style={{ maxWidth: '100%', height: 'auto', display: 'block' }}
+        />
+      ))
+    : (
+        <img
+          src={post.image.startsWith('/uploads/')
+            ? `http://localhost:4000${post.image}`
+            : post.image}
+          alt=""
+          className="mt-2 rounded-lg border"
+          style={{ maxWidth: '100%', height: 'auto', display: 'block' }}
+        />
+      )
+  )}
+                              {post.video && (
+                                getYouTubeId(post.video) ? (
+                                  <iframe
+                                    className="mt-2 rounded-lg border"
+                                    style={{ maxWidth: '100%', height: '360px', width: '100%' }}
+                                    src={`https://www.youtube.com/embed/${getYouTubeId(post.video)}`}
+                                    title="YouTube video"
+                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                    allowFullScreen
+                                  />
+                                ) : (
+                                  <video
+                                    controls
+                                    className="mt-2 rounded-lg border"
+                                    style={{ maxWidth: '100%', height: '360px', width: '100%' }}
+                                  >
+                                    <source src={post.video} type="video/mp4" />
+                                    Your browser does not support the video tag.
+                                  </video>
+                                )
+                              )}
+
+                              {/* Reactions */}
+                              <div className="flex items-center gap-3 mt-3 flex-wrap">
+                                {[
+                                  { type: 'like', label: '👍', title: 'Like' },
+                                  { type: 'love', label: '❤️', title: 'Love' },
+                                  { type: 'celebrate', label: '🎉', title: 'Celebrate' }, // moved up
+                                  { type: 'laugh', label: '😂', title: 'Funny' },
+                                  { type: 'sad', label: '😢', title: 'Sad' },
+                                ].map(r => (
+                                  <button
+                                    key={r.type}
+                                    onClick={() => handleReact(post.id, r.type)}
+                                    className={
+                                      `flex items-center gap-1 px-3 py-1 rounded-full border font-semibold text-sm shadow-sm
+                                      ${post.userReaction === r.type
+  ? 'bg-gradient-to-r from-blue-500 to-purple-600 text-white border-blue-500'
+  : 'bg-black text-white hover:bg-gray-800 border-black'}`
+                                    }
+                                    title={r.title}
+                                    type="button"
+                                  >
+                                    {r.label} <span>{post.reactions?.[r.type] || 0}</span>
+                                  </button>
+                                ))}
+                                <span
+                                  className="ml-2 text-base font-semibold text-white cursor-pointer transition hover:text-primary"
+                                  onClick={() =>
+                                    setExpandedComments(prev => ({
+                                      ...prev,
+                                      [post.id]: !prev[post.id]
+                                    }))
+                                  }
+                                >
+                                  💬 {post.comment_count || (post.comments?.length || 0)} Comments
+                                </span>
+                              </div>
+
+                              {/* Comments */}
+                              {expandedComments[post.id] && (
+                                <div className="mt-2">
+                                  <div className="mb-2">
+                                    {post.comments?.map(comment => {
+                                      const isOwnComment =
+                                        comment.email && user.email &&
+                                        comment.email.toLowerCase() === user.email.toLowerCase();
+                                      return (
+                                        <div key={comment.id} className="flex items-center gap-2 py-2 relative">
+                                          <img
+                                            src={
+                                              comment.profile_picture?.startsWith('/uploads/')
+                                                ? `http://localhost:4000${comment.profile_picture}`
+                                                : comment.profile_picture
+                                            }
+                                            alt={comment.first_name}
+                                            className="w-6 h-6 rounded-full"
+                                          />
+                                          <span className="font-medium">
+                                            {comment.username || `${comment.first_name} ${comment.last_name}`}:
+                                          </span>
+                                          {editingCommentId === comment.id ? (
+                                            <>
+                                              <input
+                                                value={editCommentText}
+                                                onChange={e => setEditCommentText(e.target.value)}
+                                                className="border rounded px-2 py-1 text-sm text-black"
+                                              />
+                                              <button
+                                                onClick={() => handleEditComment(post.id, comment.id)}
+                                                className="ml-2 text-blue-500"
+                                              >Save</button>
+                                              <button
+                                                onClick={() => setEditingCommentId(null)}
+                                                className="ml-1 text-gray-400"
+                                              >Cancel</button>
+                                            </>
+                                          ) : (
+                                            <span>{comment.comment}</span>
+                                          )}
+                                          {isOwnComment && (
+                                            <div className="relative ml-auto">
+                                              <button
+                                                className="p-1 rounded-full hover:bg-gray-700"
+                                                onClick={() =>
+                                                  setOpenMenuCommentId(openMenuCommentId === comment.id ? null : comment.id)
+                                                }
+                                                type="button"
+                                                aria-label="Comment actions"
+                                              >
+                                                <span className="text-xl">⋯</span>
+                                              </button>
+                                              {openMenuCommentId === comment.id && (
+                                                <div className="absolute right-0 mt-2 w-28 bg-white rounded shadow-lg z-10">
+                                                  <button
+                                                    className="block w-full text-left px-4 py-2 text-sm text-black hover:bg-gray-100"
+                                                    onClick={() => {
+                                                      setEditingCommentId(comment.id);
+                                                      setEditCommentText(comment.comment);
+                                                      setOpenMenuCommentId(null);
+                                                    }}
+                                                  >
+                                                    Edit
+                                                  </button>
+                                                  <button
+                                                    className="block w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-gray-100"
+                                                    onClick={() => {
+                                                      handleDeleteComment(post.id, comment.id);
+                                                      setOpenMenuCommentId(null);
+                                                    }}
+                                                  >
+                                                    Delete
+                                                  </button>
+                                                </div>
+                                              )}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                              {/* Always show the comment input */}
+                              <form onSubmit={e => handleAddComment(e, post.id)} className="mt-4">
+                                <input
+                                  type="text"
+                                  className="border rounded px-2 py-1 text-sm mt-1 bg-black text-white border-black placeholder-gray-400"
+                                  placeholder="Add a comment..."
+                                  value={commentInputs[post.id] || ''}
+                                  onChange={e => setCommentInputs({ ...commentInputs, [post.id]: e.target.value })}
+                                />
+                                <Button size="sm" type="submit" className="ml-2">Comment</Button>
+                              </form>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center justify-center text-center text-lg py-12">
+                    <div className="mb-4 flex items-center justify-center">
+                      <span className="inline-flex items-center justify-center w-20 h-20 rounded-full  bg-[#1a3d63] shadow-2xl border-4 border-white/10">
+                        {/* SVG lock icon for a modern look */}
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          className="w-10 h-10 text-white"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                        >
+                          <rect x="5" y="11" width="14" height="8" rx="3" stroke="white" strokeWidth="2" fill="none"/>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M8 11V7a4 4 0 118 0v4" stroke="white" strokeWidth="2" fill="none"/>
+                        </svg>
+                      </span>
+                    </div>
+                    <div className="mb-2 font-semibold text-white text-xl drop-shadow">
+                      Join this club to view and share posts, and attend events!
+                    </div>
+                    <Button
+                      onClick={() => {
+                        if (isMember) {
+                          handleJoinChatroom();
+                        } else {
+                          setShowJoinDialog(true);
+                        }
+                      }}
+                      className="mx-auto mt-2"
+                    >
+                      Join Club
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Join Club Dialog */}
+            <JoinClubDialog
+              club={club}
+              open={showJoinDialog}
+              onOpenChange={setShowJoinDialog}
+              onSuccess={() => {
+                setShowJoinDialog(false);
+                setShowSuccessDialog(true);
+                // Optionally, refresh club data to update isMember
+              }}
+            />
+            <JoinSuccessDialog
+              club={club}
+              open={showSuccessDialog}
+              onOpenChange={setShowSuccessDialog}
+            />
+          </div>
+        </main>
+      </div>
+
+      {alert && (
+  <div
+    className="fixed bottom-6 right-6 bg-black/90 text-white px-6 py-3 rounded-xl shadow-2xl z-50 flex items-center gap-3 animate-fade-in border border-white/10"
+    style={{
+      minWidth: 220,
+      fontWeight: 500,
+      fontSize: '1rem',
+      boxShadow: '0 8px 32px rgba(0,0,0,0.18)',
+      letterSpacing: '0.02em',
+      transition: 'opacity 0.3s',
+      backdropFilter: 'blur(2px)',
+    }}
+  >
+    <svg className="w-6 h-6 mr-2 text-green-400" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" fill="none"/>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4" stroke="currentColor" strokeWidth="2"/>
+    </svg>
+    {alert}
+  </div>
+)}
+
+{showLeaveDialog && (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+    <div className="bg-white rounded-lg shadow-xl p-6 max-w-sm w-full text-black">
+      <h2 className="text-lg font-semibold mb-4">Leave Club</h2>
+      <p className="mb-6">Are you sure you want to leave <span className="font-bold">{club.name}</span>?</p>
+      <div className="flex justify-end gap-3">
+        <Button variant="outline" className="text-white" onClick={() => setShowLeaveDialog(false)}>
+          Cancel
+        </Button>
+        <Button
+          variant="destructive"
+          onClick={async () => {
+            const clubId = Number(club.id);
+            if (!clubId || isNaN(clubId)) {
+              setAlert('Club ID is invalid.');
+              setShowLeaveDialog(false);
+              setTimeout(() => setAlert(''), 3500);
+              return;
+            }
+            const res = await fetch(`http://localhost:4000/api/clubs/${clubId}/leave`, {
+              method: 'POST',
+              credentials: 'include',
+            });
+            const result = await res.json();
+            if (result.success) {
+              setAlert('You have left the club.');
+              setShowLeaveDialog(false);
+              setTimeout(() => setAlert(''), 3500);
+              navigate('/clubs'); // Redirect to clubs list
+            } else {
+              setAlert(result.error || 'Failed to leave club');
+              setShowLeaveDialog(false);
+              setTimeout(() => setAlert(''), 3500);
+            }
+          }}
+        >
+          Yes, Leave
+        </Button>
+      </div>
+    </div>
+  </div>
+)}
+
+{showDeleteDialog && (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+    <div className="bg-white rounded-lg shadow-xl p-6 max-w-sm w-full text-black">
+      <h2 className="text-lg font-semibold mb-4">Delete Club</h2>
+      <p className="mb-6">
+        Are you sure you want to <span className="font-bold text-red-600">delete</span> <span className="font-bold">{club.name}</span>?<br />
+        This action cannot be undone.
+      </p>
+      <div className="flex justify-end gap-3">
+        <Button variant="outline" className="text-white" onClick={() => setShowDeleteDialog(false)}>
+          Cancel
+        </Button>
+        <Button
+          variant="destructive"
+          onClick={async () => {
+            const clubId = Number(club.id);
+            if (!clubId || isNaN(clubId)) {
+              setAlert('Club ID is invalid.');
+              setShowDeleteDialog(false);
+              setTimeout(() => setAlert(''), 3500);
+              return;
+            }
+            const res = await fetch(`http://localhost:4000/api/clubs/${clubId}`, {
+              method: 'DELETE',
+              credentials: 'include',
+            });
+            const result = await res.json();
+            if (result.success) {
+              setAlert('Club deleted.');
+              setShowDeleteDialog(false);
+              setTimeout(() => setAlert(''), 3500);
+              navigate('/clubs'); // Redirect to clubs list
+            } else {
+              setAlert(result.error || 'Failed to delete club');
+              setShowDeleteDialog(false);
+              setTimeout(() => setAlert(''), 3500);
+            }
+          }}
+        >
+          Yes, Delete
+        </Button>
+      </div>
+    </div>
+  </div>
+)}
+
+
+    </div>
+  );
+};
+
+// Helper to extract YouTube video ID from various URL formats
+function getYouTubeId(url: string) {
+  const regExp = /(?:youtube\.com.*(?:\?|&)v=|youtu\.be\/)([^&?/]+)/;
+  const match = url.match(regExp);
+  return match ? match[1] : null;
+}
+
+export default ClubDetail;
